@@ -1,0 +1,62 @@
+{
+  "area_1": {
+    "rf_class": 1,
+    "clase": "Bosque templado",
+    "N_h_px": 227278114,
+    "n_h": 123
+  },
+  "area_10": {
+    "rf_class": 10,
+    "clase": "Urbano",
+    "N_h_px": 38673373,
+    "n_h": 50
+  },
+  "area_12": {
+    "rf_class": 12,
+    "clase": "Agua",
+    "N_h_px": 56917501,
+    "n_h": 50
+  },
+  "area_13": {
+    "rf_class": 13,
+    "clase": "Agricultura",
+    "N_h_px": 153479051,
+    "n_h": 83
+  },
+  "area_2": {
+    "rf_class": 2,
+    "clase": "Selva seca",
+    "N_h_px": 225699859,
+    "n_h": 123
+  },
+  "area_3": {
+    "rf_class": 3,
+    "clase": "Matorral",
+    "N_h_px": 84558349,
+    "n_h": 50
+  },
+  "area_4": {
+    "rf_class": 4,
+    "clase": "Pastizal",
+    "N_h_px": 194793470,
+    "n_h": 106
+  },
+  "area_5": {
+    "rf_class": 5,
+    "clase": "Aguacate",
+    "N_h_px": 48094387,
+    "n_h": 50
+  },
+  "area_6": {
+    "rf_class": 6,
+    "clase": "Agave",
+    "N_h_px": 69931345,
+    "n_h": 50
+  },
+  "area_8": {
+    "rf_class": 8,
+    "clase": "Agricultura protegida",
+    "N_h_px": 5493986,
+    "n_h": 50
+  }
+}

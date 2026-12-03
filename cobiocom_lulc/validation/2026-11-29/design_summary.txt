@@ -1,0 +1,45 @@
+MUESTRA DE VALIDACIÓN (Olofsson)  —  2026-11-29
+semilla=42  tiles=266  píxeles válidos=1,104,919,435
+
+clase                        área_px   %área  n asignado
+Bosque templado          227,278,114  20.57%         123
+Selva seca               225,699,859  20.43%         123
+Matorral                  84,558,349   7.65%          50
+Pastizal                 194,793,470  17.63%         106
+Aguacate                  48,094,387   4.35%          50
+Agave                     69,931,345   6.33%          50
+Agricultura protegida      5,493,986   0.50%          50
+Urbano                    38,673,373   3.50%          50
+Agua                      56,917,501   5.15%          50
+Agricultura              153,479,051  13.89%          83
+TOTAL área             1,104,919,435                 735
+
+estrato desacuerdo RF≠CNN: N=673,010,659 px  (60.91% del área)  n=200
+TOTAL puntos a interpretar: 935
+
+Confusiones clave RF→CNN (dónde difieren; la verdad decidirá):
+  RF                    CNN                    px desacuerdo
+  Agave                 Urbano                       258,052
+  Aguacate              Urbano                         1,749
+  Aguacate              Bosque templado            6,383,314
+  Aguacate              Selva seca                   581,781
+  Agua                  Bosque templado            1,004,577
+  Agua                  Selva seca                   177,753
+  Agua                  Matorral                   1,777,195
+
+Top 15 confusiones RF→CNN por volumen:
+  Pastizal              Matorral                 141,314,153
+  Selva seca            Matorral                  87,852,799
+  Agricultura           Matorral                  63,897,557
+  Bosque templado       Matorral                  54,512,702
+  Agricultura           Agricultura protegida     49,801,361
+  Selva seca            Agua                      43,319,752
+  Selva seca            Bosque templado           22,852,403
+  Agave                 Matorral                  21,525,834
+  Selva seca            Agricultura protegida     16,002,598
+  Bosque templado       Agua                      15,717,681
+  Pastizal              Agricultura protegida     12,755,857
+  Aguacate              Matorral                  12,463,892
+  Agricultura           Agave                     10,671,949
+  Pastizal              Agua                       9,655,452
+  Urbano                Agricultura protegida      9,058,224
