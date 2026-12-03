@@ -49,6 +49,8 @@ cobiocom_lulc/plataforma/
 cobiocom_lulc/upload/
 # Entregables / binarios pesados (renders, presentaciones, zips, gpkg sueltos)
 cobiocom_lulc/*.png
+# Renders antes/despues del prototipo de limpieza (regenerables por prototype_cleanup.py)
+cobiocom_lulc/prototype_cleanup/
 cobiocom_lulc/*.pptx
 cobiocom_lulc/*.zip
 cobiocom_lulc/*.gpkg
