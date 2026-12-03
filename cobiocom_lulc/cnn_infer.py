@@ -63,29 +63,44 @@ def main():
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--patch", type=int, default=256)
     ap.add_argument("--stride", type=int, default=192)
+    ap.add_argument("--overwrite", action="store_true",
+                    help="rehacer tiles ya escritos (por defecto se omiten -> reanudable)")
     a = ap.parse_args()
     dev = "cuda" if torch.cuda.is_available() else "cpu"
 
     ck = torch.load(HERE / "cnn_model.pt", map_location=dev)
     labels = [int(x) for x in ck["labels"]]
     feats, mean, std = ck["feats"], np.array(ck["mean"]), np.array(ck["std"])
-    m = UNetCBAM(ck["in_ch"], len(labels)).to(dev)
+    m = UNetCBAM(ck["in_ch"], len(labels), depth=ck.get("depth", 4)).to(dev)
     m.load_state_dict(ck["state"]); m.eval()
     cmap = build_cmap(labels)
 
     tiles = (sorted(d.name for d in OUT.glob("r*c*") if d.is_dir()) if a.all else (a.tiles or []))
     MAPS_CNN.mkdir(exist_ok=True)
+    done = skipped = failed = 0
     for i, t in enumerate(tiles, 1):
-        if not (OUT / t / f"{t}_features.tif").exists():
-            print(f"  {t}: sin features, omito"); continue
-        cls, crs, tr, H, W = infer_tile(m, dev, mean, std, feats, labels, t, a.patch, a.stride)
-        prof = {"driver": "GTiff", "height": H, "width": W, "count": 1, "dtype": "uint8",
-                "nodata": 0, "crs": crs, "transform": tr, "compress": "ZSTD",
-                "tiled": True, "blockxsize": 512, "blockysize": 512}
-        with rasterio.open(MAPS_CNN / f"{t}_class.tif", "w", **prof) as o:
-            o.write(cls, 1); o.write_colormap(1, cmap)
-        print(f"  [{i}/{len(tiles)}] {t}: ok", flush=True)
-    print(f"-> {MAPS_CNN}/  (abre los _class.tif en QGIS)")
+        outp = MAPS_CNN / f"{t}_class.tif"
+        if outp.exists() and not a.overwrite:                 # reanudable: ya hecho
+            skipped += 1; continue
+        if not (OUT / t / f"{t}_features.tif").exists():        # F: caído o tile sin features
+            print(f"  [{i}/{len(tiles)}] {t}: sin features, omito", flush=True); failed += 1; continue
+        try:
+            cls, crs, tr, H, W = infer_tile(m, dev, mean, std, feats, labels, t, a.patch, a.stride)
+            prof = {"driver": "GTiff", "height": H, "width": W, "count": 1, "dtype": "uint8",
+                    "nodata": 0, "crs": crs, "transform": tr, "compress": "ZSTD",
+                    "tiled": True, "blockxsize": 512, "blockysize": 512}
+            tmp = outp.with_suffix(".tif.tmp")                  # escritura atómica: no dejar un .tif a medias
+            with rasterio.open(tmp, "w", **prof) as o:
+                o.write(cls, 1); o.write_colormap(1, cmap)
+            tmp.replace(outp)
+            done += 1
+            print(f"  [{i}/{len(tiles)}] {t}: ok", flush=True)
+        except Exception as e:                                 # p.ej. F: se desconecta a mitad de lectura
+            print(f"  [{i}/{len(tiles)}] {t}: ERROR ({type(e).__name__}: {e}) -> reintenta luego", flush=True)
+            failed += 1
+    print(f"-> {MAPS_CNN}/  (hechos {done}, ya estaban {skipped}, pendientes/fallos {failed})")
+    if failed:
+        print("   vuelve a correr el MISMO comando para completar los pendientes (reanudable).")
 
 
 if __name__ == "__main__":

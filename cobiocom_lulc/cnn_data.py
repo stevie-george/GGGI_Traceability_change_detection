@@ -3,9 +3,9 @@ cnn_data.py — parches de entrenamiento para el CNN (Fase 2) + Dataset de PyTor
 
 Objetivo por píxel (enfoque RF -> CNN con candados):
   - etiqueta HUMANA (ancla) donde exista, o
-  - clase del RF 04 donde su CONFIANZA sea alta (pseudo-etiqueta densa), o
+  - clase del RF v6 donde su CONFIANZA sea alta (pseudo-etiqueta densa), o
   - IGNORADO (255, sin pérdida) donde el RF duda y no hay ancla.
-Canales de entrada = los 36 predictores del RF 04 (por NOMBRE) + normalizados.
+Canales de entrada = los 36 predictores del RF v6 (por NOMBRE) + normalizados.
 
     run_producer.bat cnn_data.py --prepare     # extrae parches -> cnn_patches/  (~45 min, corre en terminal)
 """
@@ -26,11 +26,12 @@ HERE = Path(__file__).resolve().parent
 OUT = HERE / "out"
 LABELS = HERE / "labels_merged.gpkg"
 PATCHDIR = HERE / "cnn_patches"
-MODEL = HERE / "entrenamientos" / "entrenamiento_04" / "rf_model.pkl"   # modelo OFICIAL
+MODEL = HERE / "entrenamientos" / "manual_b3_v6" / "rf_model.pkl"   # modelo OFICIAL v6 (10 clases)
 DEM_BANDS = ["elevation", "slope"]
 
+# Esquema de clases v6 (10 clases agrupadas; 7+9->13 Agricultura, 11 bare se descarta).
 GROUPS = {}
-with open(HERE / "groups.csv", encoding="utf-8") as f:
+with open(HERE / "groups_v2.csv", encoding="utf-8") as f:
     for r in csv.DictReader(f):
         GROUPS[int(r["class_id"])] = int(r["group_id"])
 
@@ -69,7 +70,7 @@ def prepare(patch=256, stride=192, conf_thr=0.6, min_valid=0.03, limit=None):
         tiles = tiles[:limit]                                        # prueba rápida
 
     PATCHDIR.mkdir(exist_ok=True)
-    tt = pd.read_parquet(HERE / "training_table.parquet")
+    tt = pd.read_parquet(HERE / "samples.parquet", columns=list(feats))  # tabla del v6 (solo feats)
     mean = tt[feats].mean().to_numpy("float32")
     std = tt[feats].std().to_numpy("float32") + 1e-6
     np.savez(PATCHDIR / "_norm.npz", mean=mean, std=std,

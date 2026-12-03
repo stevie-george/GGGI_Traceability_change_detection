@@ -45,6 +45,11 @@ def class_names(ids):
 
 
 def main():
+    try:                                   # consola cp1252 (Windows) no encodea Δ
+        import sys
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
     # split de validación idéntico a cnn_train (misma semilla, mismos parches en disco)
     files = sorted(p for p in PATCHDIR.glob("*.npz") if p.name != "_norm.npz")
     if not files:
@@ -64,7 +69,7 @@ def main():
     ck = torch.load(HERE / "cnn_model.pt", map_location=dev)
     labels = [int(x) for x in ck["labels"]]
     mean, std = np.array(ck["mean"]), np.array(ck["std"])
-    m = UNetCBAM(ck["in_ch"], len(labels)).to(dev)
+    m = UNetCBAM(ck["in_ch"], len(labels), depth=ck.get("depth", 4)).to(dev)
     m.load_state_dict(ck["state"]); m.eval()
 
     lab = gpd.read_file(LABELS, layer="labels")
@@ -72,8 +77,10 @@ def main():
     lab = lab[lab["grp"].notna()].copy(); lab["grp"] = lab["grp"].astype(int)
 
     acc = {g: np.zeros(3, dtype=np.int64) for g in labels}      # g -> [n_ancla, rf_ok, cnn_ok]
+    n_feat_missing = 0
     for i, tile in enumerate(valt, 1):
         if not (OUT / tile / f"{tile}_features.tif").exists():
+            n_feat_missing += 1
             print(f"  {tile}: sin features, omito"); continue
         g = lab[lab["tile_id"] == tile]
         if len(g) == 0:
@@ -102,6 +109,12 @@ def main():
             acc[gid][1] += int((rf_at[gsel] == gid).sum())
             acc[gid][2] += int((cnn_at[gsel] == gid).sum())
         print(f"  [{i}/{len(valt)}] {tile}: {idx.size} px de ancla", flush=True)
+
+    if n_feat_missing == len(valt):
+        raise SystemExit(
+            f"\nABORTA: ninguno de los {len(valt)} tiles de validación tiene features.tif en {OUT}.\n"
+            "Las features 2025 no están montadas (p.ej. disco F: desconectado o out/ vacío).\n"
+            "Reconéctalas / regéneralas y vuelve a correr cnn_eval.py.")
 
     names = class_names(labels)
     tot = np.zeros(3, dtype=np.int64)

@@ -31,6 +31,8 @@ def main():
     ap.add_argument("--batch", type=int, default=8)
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--val-frac", type=float, default=0.2)
+    ap.add_argument("--depth", type=int, default=4,
+                    help="profundidad del U-Net; 3 reduce el over-smoothing de clases finas")
     a = ap.parse_args()
     dev = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -58,7 +60,8 @@ def main():
     w = torch.tensor(cnt.sum() / (cnt + 1), dtype=torch.float32, device=dev)
     w = w / w.mean()
 
-    m = UNetCBAM(in_ch, n_cls).to(dev)
+    m = UNetCBAM(in_ch, n_cls, depth=a.depth).to(dev)
+    print(f"U-Net profundidad {a.depth} (downsample {2**a.depth}x)", flush=True)
     opt = torch.optim.Adam(m.parameters(), a.lr)
     scaler = torch.amp.GradScaler("cuda", enabled=dev == "cuda")
     best = 0.0
@@ -81,6 +84,7 @@ def main():
         if acc > best:
             best = acc
             torch.save({"state": m.state_dict(), "labels": labels, "in_ch": in_ch,
+                        "depth": a.depth,
                         "mean": norm["mean"], "std": norm["std"], "feats": norm["feats"]},
                        HERE / "cnn_model.pt")
     print(f"\nmejor val_acc {best:.3f} -> cnn_model.pt")
