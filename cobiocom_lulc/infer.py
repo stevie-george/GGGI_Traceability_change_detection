@@ -19,6 +19,8 @@ Requiere rf_model.pkl (train.py) + SSD (features.tif).
 """
 import argparse
 import csv
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -62,6 +64,9 @@ def main():
     ap.add_argument("--in-dir", default=None,
                     help="carpeta de tiles de entrada (default: out/). P.ej. out_2016 para el mapa 2016; "
                          "el DEM (estático) se reutiliza de out/ si no está en esta carpeta")
+    ap.add_argument("--no-clean", action="store_true",
+                    help="NO correr la limpieza espacial (cleanup_maps.py) al final. Por defecto, tras "
+                         "la inferencia se genera maps_<version>_clean/ (criba + agua-en-ladera)")
     args = ap.parse_args()
 
     global OUT
@@ -167,6 +172,16 @@ def main():
               "archivo viejo existe):")
         vflag = f" --version {args.version}" if args.version else ""
         print(f"    run_producer.bat infer.py{vflag} --tiles {' '.join(locked)}")
+
+    # limpieza espacial determinista = PASO FINAL del procedimiento (criba + agua-en-ladera).
+    # Por defecto siempre corre tras la inferencia -> maps_<version>_clean/. --no-clean la omite.
+    if not args.no_clean:
+        cmd = [sys.executable, str(HERE / "cleanup_maps.py"),
+               "--maps", str(maps_dir), "--in-dir", str(OUT)]      # cleanup ya es reanudable
+        if args.tiles and not args.all:
+            cmd += ["--tiles", *args.tiles]
+        print(f"\n[paso final] limpieza espacial -> {maps_dir.name}_clean/")
+        subprocess.run(cmd, check=False)
 
 
 if __name__ == "__main__":
