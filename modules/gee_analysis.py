@@ -40,14 +40,16 @@ NRT_START_YEAR = 2015
 # así que agregar un estado = subir su COG a este id (y añadirlo aquí). Reemplazar
 # un estado por una versión nueva del modelo = volver a subir su COG al MISMO id.
 # Carpeta raíz de los assets LULC por estado. Convención de cada capa:
-#   <folder>/<estado>/<estado>_lulc_<año>_class   (1 banda uint8 = class_id)
+#   <folder>/<estado>/<estado>_lulc_<año>…_class[_clean]   (1 banda uint8 = class_id)
+# El sufijo '_class_clean' corresponde al COG con limpieza espacial (producción).
 # La app DESCUBRE dinámicamente los que existan bajo esta carpeta, así subir un
 # estado nuevo lo hace aparecer sin tocar código (ver _discover_lulc_ids).
 LULC_ASSET_FOLDER = f"projects/{GEE_PROJECT}/assets/cobiocom"
 # Fallback explícito por si no se puede LISTAR la carpeta (permisos/transitorio).
 LULC_ASSETS = {
-    "Jalisco":   f"{LULC_ASSET_FOLDER}/jalisco/jalisco_lulc_2025_class",
-    "Michoacán": f"{LULC_ASSET_FOLDER}/michoacan/michoacan_lulc_2025_class",
+    "Jalisco":   f"{LULC_ASSET_FOLDER}/jalisco/jalisco_lulc_2025_manual_b3_v6_class_clean",
+    "Michoacán": f"{LULC_ASSET_FOLDER}/michoacan/michoacan_lulc_2025_manual_b3_v6_class_clean",
+    "Colima":    f"{LULC_ASSET_FOLDER}/colima/colima_lulc_2025_manual_b3_v6_class_clean",
 }
 # Alias de compatibilidad (referencias que esperaban un solo asset).
 LULC_ASSET = LULC_ASSETS["Jalisco"]
@@ -388,17 +390,21 @@ def analyze_modis_burn(polygon):
 
 def _discover_lulc_ids():
     """Lista dinámicamente los assets de clasificación por estado bajo
-    LULC_ASSET_FOLDER (…/cobiocom/<estado>/<...>_class). Así, subir un estado
-    nuevo lo hace aparecer en la app SIN tocar código. Si la carpeta no se puede
-    listar (permisos/transitorio), cae al dict LULC_ASSETS."""
+    LULC_ASSET_FOLDER (…/cobiocom/<estado>/…_class[_clean]). Así, subir un estado
+    nuevo lo hace aparecer en la app SIN tocar código. Acepta tanto '…_class' como
+    '…_class_clean' (COG con limpieza espacial); si en una misma carpeta de estado
+    existen ambos, usa el '_clean' e ignora la versión cruda. Si la carpeta no se
+    puede listar (permisos/transitorio), cae al dict LULC_ASSETS."""
     ids = []
     try:
         for folder in ee.data.listAssets({"parent": LULC_ASSET_FOLDER}).get("assets", []):
             if folder.get("type") != "FOLDER":
                 continue
-            for a in ee.data.listAssets({"parent": folder["name"]}).get("assets", []):
-                if a.get("type") == "IMAGE" and a.get("id", "").endswith("_class"):
-                    ids.append(a["id"])
+            per_state = [a["id"] for a in ee.data.listAssets({"parent": folder["name"]}).get("assets", [])
+                         if a.get("type") == "IMAGE"
+                         and (a.get("id", "").endswith("_class") or a.get("id", "").endswith("_class_clean"))]
+            clean = [a for a in per_state if a.endswith("_class_clean")]
+            ids.extend(clean or per_state)
     except Exception:
         pass
     return ids or list(LULC_ASSETS.values())
