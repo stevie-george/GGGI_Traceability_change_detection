@@ -4,6 +4,7 @@ import ee
 import geopandas as gpd
 from shapely.geometry import mapping
 import os
+import sys
 import json
 import datetime
 import streamlit as st
@@ -105,14 +106,20 @@ def initialize_gee():
             ee.Initialize(project=GEE_PROJECT)
             return True
         except Exception as e2:
+            # Autenticación interactiva SOLO con terminal (desarrollo local). En un
+            # servidor headless (p. ej. Streamlit Cloud) ee.Authenticate() se BLOQUEA
+            # esperando un código -> la app se queda en "Conectando..." para siempre.
+            # Sin terminal se devuelve False y la app muestra el error, no se cuelga.
             try:
-                ee.Authenticate()
-                ee.Initialize(project=GEE_PROJECT)
-                return True
-            except:
-                # No cachear un fallo: permite reintentar en el siguiente rerun.
-                initialize_gee.clear()
-                return False
+                if getattr(sys, "stdin", None) is not None and sys.stdin.isatty():
+                    ee.Authenticate()
+                    ee.Initialize(project=GEE_PROJECT)
+                    return True
+            except Exception:
+                pass
+            # No cachear un fallo: permite reintentar en el siguiente rerun.
+            initialize_gee.clear()
+            return False
 
 
 def polygon_to_ee(polygon):
