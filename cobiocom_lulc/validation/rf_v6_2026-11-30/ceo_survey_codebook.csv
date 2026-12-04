@@ -1,0 +1,12 @@
+campo,pregunta,componente,modulo,obligatorio,regla_visibilidad,codigos
+clase,Clase dominante observada en el plot,opcion_unica,cobertura,si,siempre,1=Bosque templado;2=Selva seca;3=Matorral;4=Pastizal;5=Aguacate;6=Agave;8=Agricultura protegida;10=Urbano;12=Agua;13=Agricultura
+confianza,Confianza en la clase asignada,opcion_unica,cobertura,si,siempre,3=Alta;2=Media;1=Baja
+clase_2,Segunda clase mas probable (mezcla o borde),opcion_unica,cobertura,no,confianza<>3,0=Ninguna;1=Bosque templado;2=Selva seca;3=Matorral;4=Pastizal;5=Aguacate;6=Agave;8=Agricultura protegida;10=Urbano;12=Agua;13=Agricultura
+calidad_img,Calidad de la mejor imagen de referencia disponible,opcion_unica,cobertura,si,siempre,3=Buena;2=Regular;1=Mala
+veg_natural_inicio,El plot era vegetacion natural (bosque templado/selva seca/matorral) al inicio de la ventana (2020),opcion_unica,perturbacion,si,siempre,1=Si;0=No
+perturbacion,Se observa perturbacion de esa vegetacion natural entre 2020 y 2025,opcion_unica,perturbacion,si_si_veg_natural_inicio=1,veg_natural_inicio=1,0=No;1=Deforestacion (remocion total / cambio de uso);2=Degradacion (perdida parcial sin cambio de uso)
+agente,Agente de la perturbacion (una o varias),opcion_multiple,perturbacion,si_si_perturbacion_en_1_2,perturbacion in (1,2),F=Incendio;L=Tala;A=Expansion agricola o de plantacion;U=Asentamiento/infraestructura;O=Otro
+destino,Clase a la que se convirtio el plot tras la remocion,opcion_unica,perturbacion,si_si_perturbacion=1,perturbacion=1,4=Pastizal;5=Aguacate;6=Agave;8=Agricultura protegida;10=Urbano;12=Agua;13=Agricultura
+severidad,Severidad de la degradacion,opcion_unica,perturbacion,si_si_perturbacion=2,perturbacion=2,1=Leve;2=Moderada;3=Severa
+anio_perturbacion,Anio en que la perturbacion aparece por primera vez,opcion_unica,perturbacion,si_si_perturbacion_en_1_2,perturbacion in (1,2),2020=2020;2021=2021;2022=2022;2023=2023;2024=2024;2025=2025;-1=Antes de 2020;0=No determinable
+notas,Observaciones,texto_libre,ambos,no,siempre,

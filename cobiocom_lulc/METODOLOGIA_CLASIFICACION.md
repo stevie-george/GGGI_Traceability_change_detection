@@ -1,130 +1,95 @@
-# Metodología de clasificación de uso/cobertura del suelo — COBIOCOM
+# Metodología de clasificación de cobertura y uso del suelo — COBIOCOM
 
-**Objetivo:** mapear **aguacate, agave**, bosque, cultivos y demás clases de la leyenda (12 clases)
-como capa de uso del suelo para la herramienta de alertas de deforestación, en el corredor
-COBIOCOM (8 estados, empezando por Jalisco).
+Proyecto COBIOCOM LULC (GGGI México). Modelo de producción: RandomForest `manual_b3_v6`. Última actualización: 2026-12-03. Alcance: corredor de ocho estados, con Jalisco, Michoacán y Colima procesados a la fecha.
 
-**Enfoque en dos etapas complementarias:** primero un clasificador **RandomForest** (por píxel,
-rápido, funciona con las etiquetas dispersas de los fotointérpretes), y luego —solo si mejora la
-validación— una **CNN de segmentación semántica** entrenada con los mapas del RandomForest como
-etiquetas densas. La CNN aporta lo que el RF no puede: **contexto espacial** (textura de las hileras
-de agave, forma de las huertas de aguacate, bordes de parcela).
+## Objetivo y alcance
 
----
+Producir un mapa de cobertura y uso del suelo a 10 m de resolución para el corredor COBIOCOM, con discriminación explícita de aguacate y agave, como insumo de la herramienta de alertas de deforestación. El producto por estado es un ráster de clase por píxel con diez clases agrupadas y un ráster de confianza asociado. La metodología comprende cuatro etapas secuenciales —preparación de predictores, clasificación supervisada, limpieza espacial y validación independiente— seguidas de la publicación en la plataforma Google Earth Engine / Streamlit.
 
-## Datos de entrada (ya generados)
+## Clases
 
-- Compuestos **Sentinel‑2 bi‑estacionales** (verde y seca), 10 m, sin nubes (`s2_export.py`).
-- Por cada tile: **stack de 34 bandas** (10 ópticas × 2 estaciones + índices NDVI, NDRE, NDMI,
-  MNDWI, BSI, EVI × 2 estaciones + dNDVI, dNDMI). Es el archivo `<tile>_features.tif` en el SSD.
-- **Etiquetas:** polígonos ROI de los fotointérpretes (muestra, `labels.gpkg`) + **datos de
-  referencia externos** (mapas de cobertura, inventarios de aguacate/agave, clasificaciones previas).
+| id | Clase | Descripción |
+|---:|---|---|
+| 1 | Bosque templado | Bosque de pino-encino y coníferas |
+| 2 | Selva seca | Selva baja caducifolia |
+| 3 | Matorral | Matorral xerófilo |
+| 4 | Pastizal | Pastizal natural e inducido |
+| 5 | Aguacate | Plantación de aguacate |
+| 6 | Agave | Plantación de agave tequilero |
+| 8 | Agricultura protegida | Invernadero, macrotúnel y malla sombra |
+| 10 | Urbano | Asentamientos e infraestructura; suelo expuesto |
+| 12 | Agua | Ríos, lagos y embalses |
+| 13 | Agricultura | Cultivos anuales y otros perennes |
 
-## Mapeo al hardware disponible
+## Datos de entrada
 
-| Tarea | Dispositivo |
-|---|---|
-| RandomForest (entrenar + clasificar) | **CPU** |
-| Entrenar la CNN ligera (2D) | **GPU NVIDIA RTX 500** (CUDA, 4 GB, fp16) |
-| Modelo pesado / 3D (opcional) | **iGPU Intel Arc** (XPU/IPEX, memoria compartida) |
-| Inferencia a escala (corredor completo) | **NPU Intel AI Boost** (OpenVINO/ONNX) |
+El sustrato de predicción se genera por tile de 20 km (EPSG:6372, 10 m):
 
----
+1. Compuestos Sentinel-2 bi-estacionales de las temporadas húmeda y seca, sin nubes, obtenidos de Microsoft Planetary Computer (`s2_export.py`).
+2. Índices espectrales por temporada: NDVI, NDRE, NDMI, MNDWI, BSI y EVI, con sus diferencias estacionales.
+3. Elevación y pendiente del Copernicus DEM GLO-30, añadidas por tile (`add_dem.py`).
 
-## FASE 1 — Clasificador base RandomForest (por píxel)
+El resultado es un apilado de 36 predictores por píxel (`<tile>_features.tif` más `<tile>_dem.tif`). Las etiquetas de entrenamiento son polígonos de interpretación (`labels_merged.gpkg`) complementados con muestras negativas de productos de referencia de cobertura.
 
-1. **Muestreo de entrenamiento.** Extraer los valores de las 34 bandas del stack bajo cada polígono
-   ROI (`set = 'train'`). Cada píxel etiquetado = un ejemplo (clase + 34 variables).
-2. **Entrenar** RandomForest / LightGBM sobre esos ejemplos. Ponderar las clases minoritarias
-   (aguacate, agave) para el desbalance.
-3. **Clasificar todos los tiles** → dos salidas por tile:
-   - el **mapa de clases** (wall‑to‑wall), y
-   - el **mapa de probabilidad/confianza** por clase (clave para la Fase 2).
-4. **Validar** con el set independiente (ejercicio Collect Earth / Olofsson): matriz de confusión y
-   **exactitud ajustada por área**. NO usar los mismos ROI de entrenamiento para validar.
-5. **Entregable:** el mapa RF. Si la exactitud ya es suficiente para el objetivo, **se puede detener
-   aquí** — la CNN es una mejora opcional, no un requisito.
+## Entrenamiento del clasificador
 
----
+1. Extraer los 36 predictores bajo cada polígono de entrenamiento para formar una tabla de ejemplos (clase y predictores).
+2. Balancear las clases por submuestreo a 40 000 píxeles por clase (400 000 píxeles, 235 tiles).
+3. Entrenar un clasificador RandomForest (scikit-learn; Breiman, 2001) sobre las diez clases agrupadas.
+4. Estimar la exactitud por validación cruzada con bloqueo espacial GroupKFold por identificador de tile (k = 5; Roberts et al., 2017), con lo que cada pliegue se evalúa en tiles no vistos. Métricas out-of-fold: exactitud 0,776 y F1 por clase.
+5. Persistir el modelo (`rf_model.pkl`) junto con la lista ordenada de predictores y clases.
 
-## FASE 2 — CNN de segmentación semántica (contexto espacial)
+## Inferencia
 
-Solo si se busca superar al RF en las clases con estructura espacial (aguacate/agave) o limpiar el
-ruido "sal y pimienta" del RF.
+1. Para cada tile, leer el apilado de predictores y el DEM y ordenar las bandas según el modelo (`infer.py`).
+2. Predecir por bloques con `predict_proba`, obteniendo la clase por máxima probabilidad y la confianza como la probabilidad máxima escalada a 0–100.
+3. Escribir el ráster de clase (`<tile>_class.tif`, uint8, con tabla de color y nodato 0) y el ráster de confianza (`<tile>_confidence.tif`).
+4. Construir los mosaicos virtuales (VRT) de clase y de confianza para la versión.
 
-### 2.1 Construir las etiquetas densas (fusión — el paso crítico)
-El RF resuelve el problema de "etiqueta densa" que la segmentación necesita, pero hay que hacerlo con
-cuidado para no heredar los errores sistemáticos del RF:
+## Limpieza espacial
 
-- **Pseudo‑etiquetas del RF, filtradas por confianza:** usar el mapa de clases del RF SOLO donde la
-  probabilidad es alta (p. ej. > 0.7). Los píxeles inseguros se marcan como **"sin etiqueta"
-  (`ignore`)** — no se usan para entrenar.
-- **Anclar con los ROI humanos:** donde hay polígono de fotointérprete, **manda la etiqueta humana**
-  (confianza total); las pseudo‑etiquetas RF solo rellenan el resto.
-- **Datos de referencia externos** para clases "fáciles" (bosque, agua, urbano, suelo desnudo): usar
-  mapas existentes como etiqueta densa de esas clases, liberando a los fotointérpretes para
-  concentrarse en aguacate/agave.
-- Resultado: **tiles de etiqueta densos** con un valor `ignore` en los píxeles no confiables.
+Etapa final de la inferencia, aplicada al ráster de clase sin recurrir a un modelo estadístico (`cleanup_maps.py`, ejecutada automáticamente por `infer.py`; genera `maps_<version>_clean/` y conserva el ráster crudo):
 
-### 2.2 Tensor de entrada
-- **Canales = stack multi‑estacional** (las mismas ~34 bandas de `features.tif`). Se apila el tiempo
-  como **canales**, NO como cubo 3D — así entra en los 4 GB de la GPU NVIDIA.
-- Normalizar por percentiles 2/98 (igual que en `s2_export.py`).
-- **Parches de 256×256** (o 128×128) con solapamiento; ignorar bordes en la inferencia.
+1. Criba. Reasignar los componentes conexos menores de 12 píxeles al vecino mayoritario, con conectividad de 8 (GDAL/OGR, 2024). Elimina los píxeles aislados mal clasificados.
+2. Agua en ladera. Reasignar los píxeles de clase Agua con pendiente mayor de 10° —atribuibles a sombra de ladera— a la clase de tierra no-agua más cercana, mediante transformada de distancia euclidiana. Conserva los cuerpos de agua planos.
+3. Escribir cada tile de forma atómica y construir el VRT del mosaico resultante.
 
-### 2.3 Arquitectura (ligera, para 4 GB)
-- **U‑Net 2D** (o SegNet) + módulos de atención **CBAM** (canal + espacial) en el encoder
-  (idea de Gao et al. 2023).
-- Salida: mapa de segmentación de las 12 clases.
-- **Precisión mixta (fp16)**, batch 2–4, acumulación de gradiente si hace falta.
-- *(Opcional: un modelo más pesado, o multitarea con extracción de bordes tipo Atanasova et al. 2026,
-  se puede correr en la iGPU Intel Arc por su mayor memoria compartida — más lento.)*
+Los umbrales (tamaño mínimo de criba y pendiente) son parámetros configurables. El efecto medido sobre el mapa es la modificación de entre 3,9 % y 5,1 % de los píxeles por estado.
 
-### 2.4 Función de pérdida
-- **Entropía cruzada categórica con `ignore_index`** (los píxeles sin etiqueta confiable no cuentan).
-- **Pesos por clase** (mayor peso a aguacate/agave por el desbalance).
-- Opcional: mayor peso a los píxeles de ROI humano que a las pseudo‑etiquetas RF.
+## Mosaico y publicación
 
-### 2.5 Entrenamiento
-- Partición **train/val por TILES** (no por píxeles) para evitar fuga espacial.
-- Aumentos de datos: volteos y rotaciones.
-- Early stopping según la métrica de validación.
+1. Mosaicar la versión limpia a un único COG por estado (`_make_cog.py`; `gdal.Translate`, EPSG:6372, compresión ZSTD, nodato 0, vistas generales por vecino más cercano).
+2. Ingerir el COG como asset de Google Earth Engine en `projects/lulcc-traceability-mx40/assets/cobiocom/<estado>/<estado>_lulc_<año>_class`, con política de piramidación por moda y valor nodato 0.
+3. La aplicación Streamlit descubre los assets `<estado>/…_class` y los mosaica para su despliegue (procedimiento en `RESUMEN_subir_capas.md`).
 
-### 2.6 Validación independiente (la salvaguarda más importante)
-- Evaluar contra el set de verdad‑terreno humano (Collect Earth / Olofsson) y los datos de
-  referencia — **NUNCA contra el mapa del RF**.
-- La única pregunta válida: **¿la CNN SUPERA al RF** en exactitud ajustada por área? Solo entonces se
-  adopta. Si solo lo imita, no aporta.
+## Validación independiente
 
-### 2.7 Iteración (auto‑entrenamiento, opcional)
-RF → CNN → los fotointérpretes revisan/corrigen el mapa (más limpio) de la CNN → reentrenar.
-Cada ronda reduce el error.
+1. Diseñar una muestra probabilística estratificada por la clase del mapa (Olofsson et al., 2014).
+2. Interpretar cada punto a ciegas en Collect Earth Online, asignando la clase observada sin consultar la predicción del mapa.
+3. Calcular la matriz de confusión ajustada por área y la exactitud de usuario y de productor con intervalos de confianza del 95 %.
 
----
+Los polígonos de entrenamiento no se emplean en la validación. El paquete para los fotointérpretes está preparado en `validation/rf_v6_2026-11-30/`.
 
-## FASE 3 — Inferencia a escala (corredor completo)
+## Evaluación de un clasificador CNN no incorporado
 
-1. Generar los `features.tif` de **todos** los tiles (los 266 de Jalisco, luego los 8 estados) —
-   ya se están acumulando en el SSD (esto es el "sustrato de predicción").
-2. Exportar la CNN entrenada a **ONNX → OpenVINO / DirectML**.
-3. Correr la inferencia en la **NPU Intel (AI Boost)** / Arc — eficiente, wall‑to‑wall, sin saturar
-   la GPU pequeña.
-4. **Mosaico** de los tiles clasificados → mapa final de uso del suelo del corredor.
+Se evaluó una red neuronal convolucional de segmentación semántica (U-Net con atención CBAM; Ronneberger et al., 2015; Woo et al., 2018), entrenada con pseudo-etiquetas derivadas del RandomForest, con el objetivo de incorporar contexto espacial. No se incorporó a la metodología de producción por no superar al RandomForest en el criterio de adopción; el análisis y los resultados constan en `INFORME_RF_vs_CNN_limpieza.md`. El contexto espacial se atiende mediante la etapa de limpieza espacial.
 
----
+## Referencias
 
-## Salvaguardas clave (resumen)
+Breiman, L. (2001). Random forests. Machine Learning, 45(1), 5–32.
 
-1. **Confianza:** entrenar la CNN solo con los píxeles RF de alta probabilidad; el resto = `ignore`.
-2. **Anclaje:** los ROI humanos mandan; el RF rellena lo demás.
-3. **Validación independiente:** siempre contra verdad‑terreno, jamás contra el RF.
-4. **Disciplina:** adoptar la CNN **solo** si mejora de forma medible sobre el RF; el RF es el
-   entregable de la Fase 1 por sí mismo.
+Drusch, M., Del Bello, U., Carlier, S., Colin, O., Fernandez, V., Gascon, F., et al. (2012). Sentinel-2: ESA's optical high-resolution mission for GMES operational services. Remote Sensing of Environment, 120, 25–36.
 
-## Por qué esta ruta es viable aquí
+European Space Agency (2021). Copernicus Global Digital Elevation Model (GLO-30).
 
-- Usa las **etiquetas dispersas** que ya producen los fotointérpretes (no requiere una campaña de
-  etiquetado denso nueva) — el RF las convierte en densas.
-- Cada etapa cae en el hardware adecuado (CPU → RF, GPU chica → CNN, NPU → inferencia).
-- La CNN aporta **contexto espacial**, que es justo lo que distingue aguacate (perenne, textura de
-  huerta) y agave (hileras, suelo entre plantas) de bosque y otros cultivos.
+GDAL/OGR contributors (2024). GDAL/OGR Geospatial Data Abstraction software Library. Open Source Geospatial Foundation.
+
+Olofsson, P., Foody, G. M., Herold, M., Stehman, S. V., Woodcock, C. E., & Wulder, M. A. (2014). Good practices for estimating area and assessing accuracy of land change. Remote Sensing of Environment, 148, 42–57.
+
+Pedregosa, F., Varoquaux, G., Gramfort, A., Michel, V., Thirion, B., Grisel, O., et al. (2011). Scikit-learn: Machine learning in Python. Journal of Machine Learning Research, 12, 2825–2830.
+
+Roberts, D. R., Bahn, V., Ciuti, S., Boyce, M. S., Elith, J., Guillera-Arroita, G., et al. (2017). Cross-validation strategies for data with temporal, spatial, hierarchical, or phylogenetic structure. Ecography, 40(8), 913–929.
+
+Ronneberger, O., Fischer, P., & Brox, T. (2015). U-Net: Convolutional networks for biomedical image segmentation. En MICCAI 2015, LNCS 9351, 234–241.
+
+Woo, S., Park, J., Lee, J.-Y., & Kweon, I. S. (2018). CBAM: Convolutional block attention module. En ECCV 2018, 3–19.
