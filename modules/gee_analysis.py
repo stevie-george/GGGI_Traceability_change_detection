@@ -400,8 +400,12 @@ def _discover_lulc_ids():
     LULC_ASSET_FOLDER (…/cobiocom/<estado>/…_class[_clean]). Así, subir un estado
     nuevo lo hace aparecer en la app SIN tocar código. Acepta tanto '…_class' como
     '…_class_clean' (COG con limpieza espacial); si en una misma carpeta de estado
-    existen ambos, usa el '_clean' e ignora la versión cruda. Si la carpeta no se
-    puede listar (permisos/transitorio), cae al dict LULC_ASSETS."""
+    existen ambos, usa el '_clean' e ignora la versión cruda.
+
+    Los estados de producción (LULC_ASSETS) SIEMPRE se incluyen, aunque el listado
+    dinámico solo encuentre algunos (p. ej. una carpeta recién creada o no listable):
+    el descubrimiento AÑADE estados, no los reemplaza. `_lulc_image` ignora los ids
+    que no existan o no sean legibles."""
     ids = []
     try:
         for folder in ee.data.listAssets({"parent": LULC_ASSET_FOLDER}).get("assets", []):
@@ -414,7 +418,11 @@ def _discover_lulc_ids():
             ids.extend(clean or per_state)
     except Exception:
         pass
-    return ids or list(LULC_ASSETS.values())
+    # Unión con el fallback: garantiza que Jalisco/Michoacán/Colima siempre se intenten.
+    for aid in LULC_ASSETS.values():
+        if aid not in ids:
+            ids.append(aid)
+    return ids
 
 
 @st.cache_resource(show_spinner=False, ttl=3600)
